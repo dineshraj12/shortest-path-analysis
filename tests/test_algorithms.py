@@ -308,3 +308,164 @@ def test_heuristic_at_target():
     assert euclidean_heuristic(
         coordinates, 99, 99
     ) == 0.0
+
+from src.bidirectional import bidirectional_dijkstra
+
+
+# Bidirectional Dijkstra tests
+
+def test_bidirectional_known_path():
+    graph = small_graph()
+
+    result = bidirectional_dijkstra(graph, 0, 3)
+
+    assert result["path"] == [0, 2, 1, 3]
+    assert math.isclose(result["cost"], 8.0)
+
+
+def test_bidirectional_same_source_target():
+    graph = small_graph()
+
+    result = bidirectional_dijkstra(graph, 0, 0)
+
+    assert result["path"] == [0]
+    assert result["cost"] == 0
+    assert result["expanded"] == 1
+
+
+def test_bidirectional_disconnected_graph():
+    graph = {
+        0: [(1, 2)],
+        1: [(0, 2)],
+        2: []
+    }
+
+    result = bidirectional_dijkstra(graph, 0, 2)
+
+    assert result["path"] == []
+    assert math.isinf(result["cost"])
+
+
+def test_bidirectional_zero_weight():
+    graph = {
+        0: [(1, 0), (2, 5)],
+        1: [(0, 0), (2, 1)],
+        2: [(0, 5), (1, 1)]
+    }
+
+    result = bidirectional_dijkstra(graph, 0, 2)
+
+    assert result["path"] == [0, 1, 2]
+    assert math.isclose(result["cost"], 1.0)
+
+
+def test_bidirectional_early_meeting():
+    graph = {
+        0: [(1, 1), (2, 5)],
+        1: [(0, 1), (3, 100)],
+        2: [(0, 5), (3, 5)],
+        3: [(1, 100), (2, 5)]
+    }
+
+    result = bidirectional_dijkstra(graph, 0, 3)
+
+    assert result["path"] == [0, 2, 3]
+    assert math.isclose(result["cost"], 10.0)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_bidirectional_against_networkx(seed):
+    graph, _ = generate_graph(
+        500, k=4, seed=seed
+    )
+
+    G = to_networkx(graph)
+
+    source = 0
+    target = 499
+
+    result = bidirectional_dijkstra(
+        graph, source, target
+    )
+
+    expected_cost = nx.shortest_path_length(
+        G,
+        source=source,
+        target=target,
+        weight="weight"
+    )
+
+    assert math.isclose(
+        result["cost"],
+        expected_cost,
+        rel_tol=1e-9,
+        abs_tol=1e-9
+    )
+
+    assert result["path"][0] == source
+    assert result["path"][-1] == target
+
+    total_cost = calculate_path_cost(
+        graph, result["path"]
+    )
+
+    assert math.isclose(
+        total_cost,
+        result["cost"],
+        rel_tol=1e-9,
+        abs_tol=1e-9
+    )
+
+    assert 1 <= result["expanded"] <= 2 * len(graph)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_all_algorithms_agree(seed):
+    graph, coordinates = generate_graph(
+        1000, k=8, seed=seed
+    )
+
+    source = 0
+    target = 999
+
+    results = [
+        dijkstra(graph, source, target),
+
+        astar(
+            graph, coordinates,
+            source, target,
+            zero_heuristic
+        ),
+
+        astar(
+            graph, coordinates,
+            source, target,
+            euclidean_heuristic
+        ),
+
+        bidirectional_dijkstra(
+            graph, source, target
+        )
+    ]
+
+    expected_cost = results[0]["cost"]
+
+    for result in results:
+        assert math.isclose(
+            result["cost"],
+            expected_cost,
+            rel_tol=1e-9,
+            abs_tol=1e-9
+        )
+
+        assert result["path"][0] == source
+        assert result["path"][-1] == target
+
+        assert math.isclose(
+            calculate_path_cost(
+                graph, result["path"]
+            ),
+            result["cost"],
+            rel_tol=1e-9,
+            abs_tol=1e-9
+        )
